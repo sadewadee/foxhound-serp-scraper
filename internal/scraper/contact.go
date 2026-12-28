@@ -231,6 +231,24 @@ func ExtractContacts(body []byte) *ContactData {
 	return cd
 }
 
+// NonTargetPage runs NonTargetContent on a fetched page's <title>, meta/OG
+// description and first <h1>. It returns "gambling", "adult" or "". Used by the
+// enrich stage before any extraction so gambling-SEO takeovers of expired
+// wellness domains are dropped without writing contact data.
+func NonTargetPage(body []byte) string {
+	doc, err := parse.NewDocument(&foxhound.Response{Body: body})
+	if err != nil {
+		return ""
+	}
+	text := strings.Join([]string{
+		doc.Text("title"),
+		doc.Attr(`meta[name="description"]`, "content"),
+		doc.Attr(`meta[property="og:description"]`, "content"),
+		doc.Text("h1"),
+	}, " ")
+	return NonTargetContent(text)
+}
+
 // flattenJSONLDNodes recursively expands "@graph" containers (and any nested
 // arrays of node-like maps) from the raw top-level objects foxhound's
 // ExtractJSONLD returns. foxhound's parser (parse.ExtractJSONLDFromDoc,

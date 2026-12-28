@@ -165,7 +165,7 @@ var blockedDomains = map[string]bool{
 // isSkipDomain reports whether a domain should be skipped from enrichment.
 // Three matching layers, in order of precedence:
 //  1. Exact host match against blockedDomains (fast O(1) map lookup)
-//  2. Suffix match for gov/edu/mil TLDs (English + non-English country codes)
+//  2. Government/education hosts via internalScraper.IsInstitutionalDomain
 //  3. Subdomain prefix/infix patterns for forum/community/Q&A/support hosts
 //
 // Layer 3 uses STRICT subdomain matching (HasPrefix or ".pat." infix), not
@@ -175,21 +175,9 @@ func isSkipDomain(domain string) bool {
 	if blockedDomains[domain] {
 		return true
 	}
-	suffixes := []string{
-		// English-speaking gov/edu
-		".edu", ".gov", ".mil",
-		".ac.uk", ".gov.uk", ".edu.au", ".gov.au",
-		// SE Asia gov/edu
-		".ac.id", ".go.id", ".edu.sg", ".gov.sg", ".ac.jp", ".go.jp",
-		// EU + LATAM gov
-		".gouv.fr", ".gov.de", ".gob.mx", ".gob.es",
-		// East Asia gov/edu
-		".ac.cn", ".gov.cn", ".edu.cn", ".ac.kr", ".go.kr",
-	}
-	for _, suffix := range suffixes {
-		if strings.HasSuffix(domain, suffix) {
-			return true
-		}
+	// Gov/edu/mil hosts across all country codes (whole-label rules).
+	if internalScraper.IsInstitutionalDomain(domain) {
+		return true
 	}
 	// Subdomain-prefix patterns: matches hosts like forum.example.com,
 	// support.google.com — strict prefix only, NOT substring (avoids
@@ -666,6 +654,19 @@ func (c *EnrichStage) worker(ctx context.Context, workerID int) {
 		}
 
 		c.pagesProcessed.Add(1)
+
+		// Non-target content gate: gambling/adult takeovers of expired
+		// wellness domains look on-niche by domain. Judge the page head
+		// before any extraction; write no raw_* fields. Mirrors the
+		// blocked-domain skip (dead, no attempt_count change) and releases
+		// the Redis claim taken above.
+		if reason := internalScraper.NonTargetPage([]byte(body)); reason != "" {
+			c.db.Exec(`UPDATE enrichment_jobs SET status = 'dead', error_msg = $1, locked_by = NULL, picked_at = NULL, updated_at = NOW() WHERE url_hash = $2`,
+				"non-target content: "+reason, urlHash)
+			redisClient.Del(ctx, "enrich:lock:"+urlHash)
+			slog.Info("enrich: non-target content, job dead", "url", pageURL, "reason", reason, "worker", workerID)
+			continue
+		}
 
 		// Directory path: extract business listings.
 		if directory.IsDirectory(pageURL) {

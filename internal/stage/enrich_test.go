@@ -183,3 +183,46 @@ func TestIsSkipDomain_EdgeCases(t *testing.T) {
 		})
 	}
 }
+
+// TestIsSkipDomain_LegacySuffixesStillBlocked guards the replacement of the
+// hard-coded gov/edu suffix loop with scraper.IsInstitutionalDomain: every
+// suffix of the old list must still be blocked.
+func TestIsSkipDomain_LegacySuffixesStillBlocked(t *testing.T) {
+	legacy := []string{
+		".edu", ".gov", ".mil",
+		".ac.uk", ".gov.uk", ".edu.au", ".gov.au",
+		".ac.id", ".go.id", ".edu.sg", ".gov.sg", ".ac.jp", ".go.jp",
+		".gouv.fr", ".gov.de", ".gob.mx", ".gob.es",
+		".ac.cn", ".gov.cn", ".edu.cn", ".ac.kr", ".go.kr",
+	}
+	for _, suffix := range legacy {
+		d := "example" + suffix
+		if !isSkipDomain(d) {
+			t.Errorf("isSkipDomain(%q) = false, want true (legacy suffix %s)", d, suffix)
+		}
+	}
+}
+
+// TestIsSkipDomain_NewInstitutional covers the 2026-07 prod leaks.
+func TestIsSkipDomain_NewInstitutional(t *testing.T) {
+	blocked := []string{
+		"health.gov.in", "x.ac.in", "x.gov.br", "x.go.th", "x.edu.vn", "x.edu.in",
+		"x.ac.th", "x.edu.co", "x.edu.br", "x.gov.co", "x.edu.mx", "x.edu.tw",
+		"x.gov.my", "x.gov.tw", "x.edu.ph", "x.gov.ph", "x.nic.in", "x.govt.nz",
+		"x.gob.ar", "x.gov.pl", "x.gc.ca", "x.gov.hk", "x.go.ke", "x.gob.pe",
+	}
+	for _, d := range blocked {
+		if !isSkipDomain(d) {
+			t.Errorf("isSkipDomain(%q) = false, want true", d)
+		}
+	}
+	allowed := []string{
+		"govindayoga.com", "goyoga.co.th", "nicyoga.in", "go.com", "gobyoga.com",
+		"gov-yoga.com", "acyoga.com", "edufit.co.uk", "academy.yoga",
+	}
+	for _, d := range allowed {
+		if isSkipDomain(d) {
+			t.Errorf("isSkipDomain(%q) = true, want false", d)
+		}
+	}
+}

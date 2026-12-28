@@ -65,7 +65,8 @@ func FilterPhones(phones []string) []string {
 // 1. Reject placeholder local parts (your, enter, example, test, noreply, etc.)
 // 2. Reject placeholder domains (example.com, test.com, yourdomain.com, etc.)
 // 3. Reject if local part > 64 chars (RFC 5321)
-// 4. Deduplicate case-insensitive
+// 4. Reject government domains (IsGovernmentDomain); education domains are kept
+// 5. Deduplicate case-insensitive
 func FilterEmails(emails []string) []string {
 	seen := make(map[string]bool)
 	var result []string
@@ -94,6 +95,11 @@ func FilterEmails(emails []string) []string {
 
 		// Reject placeholder domains.
 		if isPlaceholderDomain(domain) {
+			continue
+		}
+
+		// Reject government mailboxes.
+		if IsGovernmentDomain(domain) {
 			continue
 		}
 

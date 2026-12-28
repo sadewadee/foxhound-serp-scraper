@@ -793,7 +793,7 @@ func (s *SERPStage) tabWorker(ctx context.Context, tabID int) {
 		}
 
 		droppedIrrelevant := len(results) - len(kept)
-		inserted, duplicates, skippedBlocked := 0, 0, 0
+		inserted, duplicates, skippedBlocked, skippedContent := 0, 0, 0, 0
 		for _, r := range kept {
 			u := r.URL
 			urlHash := dedup.HashURL(u)
@@ -810,6 +810,11 @@ func (s *SERPStage) tabWorker(ctx context.Context, tabID int) {
 			// plain blocklist verdict.
 			if directory.ShouldSkipDomain(isSkipDomain(domain), directory.ModuleActive(s.cfg.Directory.DataDomeEnabled, s.cfg.Directory.ProxyURL), domain) {
 				skippedBlocked++
+				continue
+			}
+			// Gambling/adult SERP title or snippet: drop before INSERT.
+			if scraper.NonTargetContent(r.Title+" "+r.Snippet) != "" {
+				skippedContent++
 				continue
 			}
 
@@ -829,11 +834,12 @@ func (s *SERPStage) tabWorker(ctx context.Context, tabID int) {
 				duplicates++
 			}
 		}
-		if skippedBlocked > 0 {
+		if skippedBlocked > 0 || skippedContent > 0 {
 			slog.Info("serp: blocked domains filtered pre-INSERT",
 				"engine", job.Engine,
 				"job_id", job.ID,
 				"skipped_blocked", skippedBlocked,
+				"skipped_content", skippedContent,
 				"inserted", inserted,
 				"total_urls", len(kept),
 			)
