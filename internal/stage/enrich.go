@@ -384,6 +384,7 @@ func (c *EnrichStage) reconciler(ctx context.Context) {
 
 		// 2b. Resurrect dead jobs with transient errors (hourly).
 		// Increment attempt_count (never reset to 0) so they eventually reach the cap.
+		// Non-target content verdicts (gambling/adult pages) are final: re-fetching cannot change them.
 		deadRes, _ := c.db.Exec(`
 			UPDATE enrichment_jobs SET status = 'pending', attempt_count = attempt_count + 1, locked_by = NULL, picked_at = NULL, updated_at = NOW()
 			WHERE id IN (
@@ -403,6 +404,7 @@ func (c *EnrichStage) reconciler(ctx context.Context) {
 				  AND error_msg NOT LIKE '%NXDOMAIN%'
 				  AND error_msg NOT LIKE '%ERR_NAME_NOT_RESOLVED%'
 				  AND error_msg NOT LIKE 'permanently dead%'
+				  AND error_msg NOT LIKE 'non-target content%'
 				LIMIT 1000 FOR UPDATE SKIP LOCKED
 			)
 		`)
