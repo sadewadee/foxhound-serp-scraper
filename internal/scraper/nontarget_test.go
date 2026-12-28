@@ -85,6 +85,13 @@ func TestNonTargetContent_Adult(t *testing.T) {
 	for _, s := range []string{
 		"Free porn videos", "Pornhub", "xvideos hot", "XXX movies", "Escort Services in Dubai",
 		"best escort girls", "Camgirls live", "Live sex cams", "Hentai manga",
+		"xnxx clips", "Porno gratis",
+		"Streamate.TV | As seen on TV - Live Sex Cams 24/7",
+		"PornHub. Free Porn Movies and Sex Videos",
+		"Yoga XXX Videos - SpicyMilf TV",
+		"Asian massage sex movies - massage therapy sex :: asian nude massage Asian massage xxx tube movies",
+		"Valencia available escorts for Erotic Massage, active profiles Escort Global is an online directory of escort services and companion profiles",
+		"Yoga Porn Clips & Adult Scenes | TubeEvo",
 	} {
 		if got := NonTargetContent(s); got != "adult" {
 			t.Errorf("NonTargetContent(%q) = %q, want adult", s, got)
@@ -106,6 +113,14 @@ func TestNonTargetContent_Clean(t *testing.T) {
 		"Toto Yoga Studio", "Welcome bonus class pack", "Spin class cycling", "Deposit required to book",
 		"Nude yoga workshop", "Erotic massage training", "Slot online booking", "Yoga in Bali",
 		"Studio Xxxl fitness", "Hot yoga pornography addiction recovery", "Casino NSW yoga studio", "",
+		// bare porn/xxx without adult context: gym names, surnames, phone placeholders
+		"Triple XXX Fitness | CrossFit en Córdoba – 2 sedes Box de CrossFit en Córdoba con dos sedes (Pedroches y Ronda Oeste). Coaches L2/L3, HYROX y 1ª clase gratis.",
+		"Triple XXX CrossFit",
+		"Andrew Porn",
+		"Call us +62 xxx xxxx xxxx",
+		// addiction recovery coaching is a target niche
+		"Christian Porn and Sex Addiction Help | Castille Coaching Christian Porn Addiction Counselling",
+		"Radically Free with John Stamper, Sex Addiction Recovery Coach, Kentucky Christian coaching for men and couples healing from sexual addiction and betrayal trauma. Be Radically Free from porn, infidelity…",
 	} {
 		if got := NonTargetContent(s); got != "" {
 			t.Errorf("NonTargetContent(%q) = %q, want empty", s, got)

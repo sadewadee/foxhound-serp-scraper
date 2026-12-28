@@ -126,7 +126,15 @@ var (
 		`poker|roulette|blackjack|real\s+money|withdraw|withdrawals?|deposits?|` +
 		`official\s+site|log\s?in|registration`)
 
-	adultRe = wb(`porn|pornhub|xvideos|xxx|escort\s+services?|escort\s+girls|camgirls?|sex\s+cams?|hentai`)
+	// Adult terms that are unambiguous on their own.
+	adultStrongRe = wb(`pornhub|xvideos|xnxx|hentai|porno|camgirls?|sex\s+cams?|escort\s+services?|escort\s+girls`)
+	// Bare "porn" and "xxx" are also surnames, gym names and phone placeholders
+	// ("Triple XXX Fitness", "Andrew Porn", "+62 xxx xxxx"): they count only
+	// next to an adult context word. "free" and "hd" are deliberately absent.
+	adultWeakRe    = wb(`porn|xxx`)
+	adultContextRe = wb(`videos?|movies?|clips?|tube|sex|nude|naked|fuck\w*|milf|leaks?|leaked|webcams?|cams?|gallery|onlyfans`)
+	// Addiction/recovery coaching is a target niche ("Porn and Sex Addiction Help").
+	addictionRe = wb(`addiction`)
 )
 
 // NonTargetContent classifies page text (SERP title+snippet, or a fetched
@@ -146,7 +154,10 @@ func NonTargetContent(text string) string {
 	if casinoRe.MatchString(text) && casinoContextRe.MatchString(text) {
 		return "gambling"
 	}
-	if adultRe.MatchString(text) {
+	if addictionRe.MatchString(text) {
+		return ""
+	}
+	if adultStrongRe.MatchString(text) || (adultWeakRe.MatchString(text) && adultContextRe.MatchString(text)) {
 		return "adult"
 	}
 	return ""
