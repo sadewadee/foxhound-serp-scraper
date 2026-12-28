@@ -3,6 +3,9 @@ package scraper
 import (
 	"regexp"
 	"strings"
+
+	"golang.org/x/net/html"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Non-target detection: government/education hosts and gambling/adult page
@@ -65,6 +68,11 @@ func IsGovernmentDomain(host string) bool {
 	if govCCSecondLevel[secondLevel(labels)] {
 		return true
 	}
+	// Japanese local government: *.lg.jp (city.niigata.lg.jp). Scoped to .jp:
+	// lg.ua is a commercial regional second-level domain.
+	if n >= 2 && labels[n-1] == "jp" && labels[n-2] == "lg" {
+		return true
+	}
 	h := strings.Join(labels, ".")
 	return h == "gc.ca" || strings.HasSuffix(h, ".gc.ca") ||
 		h == "europa.eu" || strings.HasSuffix(h, ".europa.eu")
@@ -99,9 +107,11 @@ func IsInstitutionalDomain(host string) bool {
 // ── Content classification ──
 
 // wb wraps an alternation in Unicode-aware word boundaries. Go's \b is
-// ASCII-only, so boundaries are spelled as "start or a non letter/digit".
+// ASCII-only, so boundaries are spelled as "start or a non letter/digit". The
+// alternation is capture group 1, so callers can read the term without the
+// boundary characters.
 func wb(pattern string) *regexp.Regexp {
-	return regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(?:` + pattern + `)(?:$|[^\p{L}\p{N}])`)
+	return regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(` + pattern + `)(?:$|[^\p{L}\p{N}])`)
 }
 
 var (
@@ -110,9 +120,26 @@ var (
 		`rtp\s+live|rtp\s+slot|pragmatic\s+play|pg\s+soft|mahjong\s+ways|` +
 		`situs\s+slot|situs\s+judi|judi\s+online|agen\s+judi|` +
 		`bandar\s+(?:togel|judi|bola)|` +
-		`slot\d{2,3}|1xbet|bet365|sportsbook|` +
+		`sportsbook|` +
 		`online\s+casinos?|casino\s+online|free\s+spins|no\s+deposit\s+bonus|pokies|` +
-		`казино|kasino`)
+		`казино|kasino|` +
+		// Indonesian judol phrases.
+		`bocoran\s+rtp|scatter\s+hitam|deposit\s+pulsa|slot\s+deposit|daftar\s+slot|` +
+		`slot\s+terpercaya|judi\s+slot|agen\s+slot|judi\s+bola|bonus\s+new\s+member|` +
+		`poker\s+online|dominoqq|bandarqq|pkv\s+games|slot\s+(?:dana|gopay|ovo)|` +
+		`live\s+casino|sports\s+betting|online\s+gambling|` +
+		// Operator brands: a gambling stem plus digits, or well-known names.
+		// Never a bare "bet", "toto" or "slot": "alphabet", "TOTO toilets",
+		// "timeslot" are normal words. Tail shapes need 3+ letters before them.
+		`[a-z]*(?:slot|gacor|hoki|togel|judol|maxwin|poker)\d{2,3}|(?:mpo|sbo|bola|judi|cuan|naga)\d{2,3}|` +
+		`[a-z]+bet\d{2,3}|\d{3}(?:bet|slot)|[a-z]{2,}gacor|` +
+		// "toto", "togel" and "4d" are real suffixes (Apptoto, Mamatoto, Elastogel,
+		// myBaby4D ultrasound): listed names only.
+		`(?:raja|ayam|bata|mas|mona|ondel|pop|raden|baris|vios|sis|bumi|asian|garwa|bibit|ratuking|suara|melati|pos|joker|terminal)4d|` +
+		`(?:dolan|dewa|raja|zia|ina|toto|bet|nenek|alexis)togel|` +
+		`(?:hoki|ali|den|fuso|gigi|haji|sri|sun|tempo|setan|kang|jackpot|boru|dana|wati|mulya|mangga|platinum|ome|koi|tuan|mulia)toto|` +
+		`dewabet|rajabet|hokibet|desabet|eropabet|nagahoki|bighoki|masterslot|dewaslot|rajaslot|imbaslot|presidenslot|` +
+		`togelon|wdbos|arena303|918kiss|vavada|mostbet|melbet|betway|1xbet|bet365|indoxbet|indomaxbet`)
 	// CJK has no word boundaries.
 	gamblingCJKRe = regexp.MustCompile(`博彩|赌场`)
 
@@ -145,6 +172,8 @@ func NonTargetContent(text string) string {
 	if text == "" {
 		return ""
 	}
+	// NFKC maps stylised and fullwidth letters (𝗦𝗟𝗢𝗧 𝗚𝗔𝗖𝗢𝗥, ｇａｃｏｒ) to ASCII.
+	text = norm.NFKC.String(text)
 	if gamblingStrongRe.MatchString(text) || gamblingCJKRe.MatchString(text) {
 		return "gambling"
 	}
@@ -161,4 +190,70 @@ func NonTargetContent(text string) string {
 		return "adult"
 	}
 	return ""
+}
+
+// ── Visible body text ──
+
+// hiddenStyleRe matches inline CSS that hides an element from visitors
+// (techniques used by judol injections into hacked sites).
+var hiddenStyleRe = regexp.MustCompile(`(?i)display\s*:\s*none|visibility\s*:\s*hidden|` +
+	`font-size\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|!|$)|opacity\s*:\s*0(?:\.0+)?\s*(?:;|!|$)|` +
+	`(?:left|text-indent)\s*:\s*-\d{4,}`)
+
+// visibleText returns the text a visitor sees: script, style, noscript,
+// template, head and elements with a hiding inline style are skipped.
+func visibleText(body []byte) string {
+	doc, err := html.Parse(strings.NewReader(string(body)))
+	if err != nil {
+		return ""
+	}
+	var sb strings.Builder
+	var walk func(n *html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			switch n.Data {
+			case "script", "style", "noscript", "template", "head":
+				return
+			}
+			for _, a := range n.Attr {
+				if a.Key == "style" && hiddenStyleRe.MatchString(a.Val) {
+					return
+				}
+			}
+		}
+		if n.Type == html.TextNode {
+			sb.WriteString(n.Data)
+			sb.WriteByte(' ')
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return sb.String()
+}
+
+// distinctGamblingTerms counts distinct strong gambling terms and brands in text.
+func distinctGamblingTerms(text string) int {
+	text = norm.NFKC.String(text)
+	seen := map[string]bool{}
+	// The match consumes one trailing boundary character, so resume right after
+	// the captured term to still see a directly following term.
+	for {
+		m := gamblingStrongRe.FindStringSubmatchIndex(text)
+		if m == nil {
+			break
+		}
+		seen[strings.Join(strings.Fields(strings.ToLower(text[m[2]:m[3]])), " ")] = true
+		text = text[m[3]:]
+	}
+	return len(seen)
+}
+
+// VisibleBodyGambling reports whether a page visibly is a gambling page: at
+// least 3 distinct strong gambling terms in its visible text. Terms that exist
+// only in hidden elements do not count: a hacked wellness site with hidden
+// judol links is still a valid lead.
+func VisibleBodyGambling(body []byte) bool {
+	return distinctGamblingTerms(visibleText(body)) >= 3
 }

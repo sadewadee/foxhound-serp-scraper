@@ -19,6 +19,7 @@ import (
 	foxhound "github.com/sadewadee/foxhound"
 	"github.com/sadewadee/foxhound/fetch"
 
+	"github.com/sadewadee/serp-scraper/internal/blocklist"
 	"github.com/sadewadee/serp-scraper/internal/config"
 	"github.com/sadewadee/serp-scraper/internal/dedup"
 	"github.com/sadewadee/serp-scraper/internal/directory"
@@ -165,7 +166,8 @@ var blockedDomains = map[string]bool{
 // isSkipDomain reports whether a domain should be skipped from enrichment.
 // Three matching layers, in order of precedence:
 //  1. Exact host match against blockedDomains (fast O(1) map lookup)
-//  2. Government/education hosts via internalScraper.IsInstitutionalDomain
+//  2. Government/education hosts via internalScraper.IsInstitutionalDomain,
+//     then the public gov/edu/adult domain lists (internal/blocklist)
 //  3. Subdomain prefix/infix patterns for forum/community/Q&A/support hosts
 //
 // Layer 3 uses STRICT subdomain matching (HasPrefix or ".pat." infix), not
@@ -177,6 +179,12 @@ func isSkipDomain(domain string) bool {
 	}
 	// Gov/edu/mil hosts across all country codes (whole-label rules).
 	if internalScraper.IsInstitutionalDomain(domain) {
+		return true
+	}
+	// Public gov/edu/adult lists (municipal sites, universities on non-edu
+	// domains, porn hosts). Empty until the lists load, and with
+	// NONTARGET_LISTS=0.
+	if blocklist.Category(domain) != "" {
 		return true
 	}
 	// Subdomain-prefix patterns: matches hosts like forum.example.com,

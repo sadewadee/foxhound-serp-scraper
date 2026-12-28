@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sadewadee/serp-scraper/internal/api"
+	"github.com/sadewadee/serp-scraper/internal/blocklist"
 	"github.com/sadewadee/serp-scraper/internal/config"
 	"github.com/sadewadee/serp-scraper/internal/db"
 	"github.com/sadewadee/serp-scraper/internal/dedup"
@@ -171,6 +172,8 @@ func RunPipeline(cfg *config.Config, stageName string, workers int) error {
 
 	// Start pipeline stages in background (skip for "none" — API only mode).
 	if stageName != "none" {
+		// Public gov/edu/adult domain lists for the non-target host filter.
+		blocklist.Start(ctx)
 		orch := pipeline.New(cfg, database, dd)
 		go func() {
 			var pipeErr error
