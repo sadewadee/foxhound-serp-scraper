@@ -157,21 +157,42 @@ func nonEmpty(set map[string]struct{}, err error) (map[string]struct{}, error) {
 	return set, nil
 }
 
+// retryDelays are the waits before the 2nd and 3rd attempt of a list download.
+// GitHub's raw CDN answers transient 5xx/429; a failed source drops its whole
+// category until the next retry, so retry here first. A var so tests can zero it.
+var retryDelays = []time.Duration{10 * time.Second, 30 * time.Second}
+
 func fetch(ctx context.Context, url string, parse func(io.Reader) error) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
+	var lastErr error
+	for attempt := 0; attempt <= len(retryDelays); attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(retryDelays[attempt-1]):
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("User-Agent", "serp-scraper-blocklist")
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = fmt.Errorf("%s: %w", url, err)
+			continue
+		}
+		if resp.StatusCode == http.StatusOK {
+			defer resp.Body.Close()
+			return parse(resp.Body)
+		}
+		resp.Body.Close()
+		lastErr = fmt.Errorf("%s: http %d", url, resp.StatusCode)
+		if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+			return lastErr // 4xx other than 429 will not fix itself
+		}
 	}
-	req.Header.Set("User-Agent", "serp-scraper-blocklist")
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("http %d", resp.StatusCode)
-	}
-	return parse(resp.Body)
+	return lastErr
 }
 
 // normalize turns one list line into a host, or "" when the line is not an

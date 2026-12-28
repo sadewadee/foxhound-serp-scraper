@@ -2,6 +2,7 @@ package blocklist
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -142,8 +143,17 @@ type listServer struct {
 	hits atomic.Int32
 }
 
+// noRetryWait zeroes retryDelays for the rest of the test.
+func noRetryWait(t *testing.T) {
+	t.Helper()
+	old := retryDelays
+	retryDelays = []time.Duration{0, 0}
+	t.Cleanup(func() { retryDelays = old })
+}
+
 func newListServer(t *testing.T) *listServer {
 	t.Helper()
+	noRetryWait(t)
 	ls := &listServer{fail: map[string]bool{}}
 	files := map[string]string{
 		"/gov": "// gov\ngov\ncity.example.org\n",
@@ -266,5 +276,76 @@ func TestStartLoadsOnce(t *testing.T) {
 	}
 	if n := ls.hits.Load(); n != 5 {
 		t.Errorf("requests = %d, want 5 (one load)", n)
+	}
+}
+
+func TestFetchRetriesTransient503(t *testing.T) {
+	noRetryWait(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("example.com\n"))
+	}))
+	t.Cleanup(srv.Close)
+
+	var body string
+	err := fetch(context.Background(), srv.URL, func(r io.Reader) error {
+		b, err := io.ReadAll(r)
+		body = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("fetch error = %v, want nil after retry", err)
+	}
+	if body != "example.com\n" {
+		t.Errorf("parse received %q, want %q", body, "example.com\n")
+	}
+	if n := hits.Load(); n != 2 {
+		t.Errorf("server hits = %d, want 2", n)
+	}
+}
+
+func TestFetchGivesUpAfterThreeAttempts(t *testing.T) {
+	noRetryWait(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+
+	err := fetch(context.Background(), srv.URL, func(io.Reader) error {
+		t.Error("parse must not run on failure")
+		return nil
+	})
+	if err == nil {
+		t.Fatal("fetch error = nil, want error")
+	}
+	if !strings.Contains(err.Error(), "http 503") || !strings.Contains(err.Error(), srv.URL) {
+		t.Errorf("error = %q, want it to name %q and %q", err, "http 503", srv.URL)
+	}
+	if n := hits.Load(); n != 3 {
+		t.Errorf("server hits = %d, want 3", n)
+	}
+}
+
+func TestFetchNoRetryOn404(t *testing.T) {
+	noRetryWait(t)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	err := fetch(context.Background(), srv.URL, func(io.Reader) error { return nil })
+	if err == nil {
+		t.Fatal("fetch error = nil, want error")
+	}
+	if n := hits.Load(); n != 1 {
+		t.Errorf("server hits = %d, want 1", n)
 	}
 }
