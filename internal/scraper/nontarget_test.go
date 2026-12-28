@@ -127,3 +127,55 @@ func TestNonTargetContent_Clean(t *testing.T) {
 		}
 	}
 }
+
+func TestIsGovernmentDomain_LgJP(t *testing.T) {
+	for _, h := range []string{"city.niigata.lg.jp", "pref.kyoto.lg.jp", "lg.jp", "WWW.CITY.OSAKA.LG.JP."} {
+		if !IsGovernmentDomain(h) {
+			t.Errorf("IsGovernmentDomain(%q) = false, want true", h)
+		}
+	}
+	// lg.ua is a commercial regional SLD; lg as a leftmost label or other TLD is not gov.
+	for _, h := range []string{"shop.lg.ua", "lg.ua", "lg.jp.example.com", "lg.com", "lgyoga.jp", "yoga.co.jp"} {
+		if IsGovernmentDomain(h) {
+			t.Errorf("IsGovernmentDomain(%q) = true, want false", h)
+		}
+	}
+}
+
+func TestNonTargetContent_Judol2(t *testing.T) {
+	yes := []string{
+		"𝗦𝗟𝗢𝗧 𝗚𝗔𝗖𝗢𝗥 Hari Ini", // mathematical sans-serif bold
+		"ｇａｃｏｒ ｍａｘｗｉｎ",        // fullwidth
+		"𝙏𝙊𝙂𝙀𝙇 Hongkong",
+		// phrases
+		"Bocoran RTP hari ini", "Scatter Hitam Mahjong", "Deposit Pulsa tanpa potongan",
+		"Slot Deposit Dana 10rb", "Daftar Slot Online", "Slot Terpercaya 2026", "Judi Slot Resmi",
+		"Agen Slot Gacor", "Judi Bola Parlay", "Bonus New Member 100%", "Poker Online Indonesia",
+		"DominoQQ Resmi", "BandarQQ Online", "PKV Games Login", "Slot Dana Gopay", "slot OVO",
+		"Live Casino Games", "Sports Betting Odds", "Online Gambling Sites",
+		// brands
+		"Hoki88 Resmi", "Gacor138 Login", "BosGacor Official", "AsianSlot88", "Slot303 Online",
+		"Raja4D Login", "Pos4D Resmi", "Dolantogel", "AlitoTo Resmi", "FusoToto", "DolanTogel", "Dewabet Daftar",
+		"HokiBet88", "526bet", "Arena303", "WDBOS", "MasterSlot", "Vavada Casino", "Mostbet Login",
+		"Melbet app", "Betway sign in", "918Kiss download", "IndoXBet", "Cuan138", "Naga138 Login",
+		"Mpo88 Slot",
+	}
+	for _, s := range yes {
+		if got := NonTargetContent(s); got != "gambling" {
+			t.Errorf("NonTargetContent(%q) = %q, want gambling", s, got)
+		}
+	}
+	no := []string{
+		"Book your slot online", "Judi Harvey Yoga", "Judi Harvey", "Casino NSW Pilates",
+		"TOTO toilets", "Toto the band", "Toto Yoga", "Studio 88 Fitness", "4D ultrasound",
+		"4D ultrasound studio", "Hokkaido Yoga", "Alphabet Kids Yoga", "Timeslot booking",
+		"Slot 88", "Pilates 4D", "Yoga Spin 24", "Welcome bonus", "Deposit required",
+		"Tokyo88 Yoga", "Sultan Yoga Studio", "1win Yoga", "Capung Studio", "Pin-up Pilates",
+		"Hoki Yoga", "Mosaic Studio 2026", "Bocoran", "Apptoto reminders", "Mamatoto Wellness", "Elastogel therapy", "myBaby4D", "Tempo803", "San Giovanni Lupatoto",
+	}
+	for _, s := range no {
+		if got := NonTargetContent(s); got != "" {
+			t.Errorf("NonTargetContent(%q) = %q, want empty", s, got)
+		}
+	}
+}

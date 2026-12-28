@@ -232,7 +232,8 @@ func ExtractContacts(body []byte) *ContactData {
 }
 
 // NonTargetPage runs NonTargetContent on a fetched page's <title>, meta/OG
-// description and first <h1>. It returns "gambling", "adult" or "". Used by the
+// description and first <h1>, then checks the visible body text for gambling.
+// It returns "gambling", "adult" or "". Used by the
 // enrich stage before any extraction so gambling-SEO takeovers of expired
 // wellness domains are dropped without writing contact data.
 func NonTargetPage(body []byte) string {
@@ -246,7 +247,14 @@ func NonTargetPage(body []byte) string {
 		doc.Attr(`meta[property="og:description"]`, "content"),
 		doc.Text("h1"),
 	}, " ")
-	return NonTargetContent(text)
+	if reason := NonTargetContent(text); reason != "" {
+		return reason
+	}
+	// Innocuous title but a body that visibly is a gambling page.
+	if VisibleBodyGambling(body) {
+		return "gambling"
+	}
+	return ""
 }
 
 // flattenJSONLDNodes recursively expands "@graph" containers (and any nested

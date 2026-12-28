@@ -4,6 +4,8 @@ package scraper
 
 import (
 	"strings"
+
+	"github.com/sadewadee/serp-scraper/internal/blocklist"
 )
 
 // FilterPhones removes invalid phone numbers from the extracted list.
@@ -98,8 +100,8 @@ func FilterEmails(emails []string) []string {
 			continue
 		}
 
-		// Reject government mailboxes.
-		if IsGovernmentDomain(domain) {
+		// Reject government mailboxes (label rules + public gov domain list).
+		if IsGovernmentDomain(domain) || blocklist.IsGovernment(domain) {
 			continue
 		}
 
